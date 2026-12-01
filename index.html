@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>DoReMiBall</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <main class="game-screen">
+
+        <!-- Kamera sebagai background -->
+        <video id="camera-preview" autoplay playsinline muted></video>
+
+        <!-- Lapisan permainan -->
+        <div class="game-overlay">
+
+            <!-- Header informasi -->
+            <header class="game-header">
+                <h1>DoReMiBall</h1>
+
+                <div class="game-info">
+                    <div class="info-box">
+                        <span>LEVEL</span>
+                        <strong id="level">1</strong>
+                    </div>
+
+                    <div class="info-box">
+                        <span>TARGET</span>
+                        <strong id="target-note">Do</strong>
+                    </div>
+
+                    <div class="info-box">
+                        <span>SCORE</span>
+                        <strong id="score">0</strong>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Area visual permainan -->
+            <section class="game-area" id="game-area">
+                <div id="three-container"></div>
+            </section>
+
+            <!-- Informasi suara -->
+            <div class="sound-status">
+                <span class="sound-indicator"></span>
+                <span id="status">Tekan Start untuk memulai</span>
+            </div>
+
+            <!-- Tombol permainan -->
+            <div class="control-panel">
+                <button id="start-button">START GAME</button>
+            </div>
+
+            <!-- Area kemenangan -->
+            <div id="victory-screen" class="victory-screen hidden">
+                <h1>Congratulations!</h1>
+                <p>You Win!</p>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script type="module" src="js/main.js"></script>
+
+</body>
+</html>
