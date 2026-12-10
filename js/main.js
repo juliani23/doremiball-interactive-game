@@ -5,6 +5,7 @@ import { startMicrophone, getAudioData } from "./audio.js";
 import { createGame, NOTES } from "./game.js";
 import { initFaceDetection, detectFace } from "./face-detection.js";
 import { createBallColorCycler, createCrownEffect, createRingBurst, createConfetti } from "./visual-effects.js";
+import { requestRecordingCapture, startRecording, stopRecording } from "./recording.js";
 
 // ==========================================
 // HTML ELEMENTS
@@ -197,7 +198,7 @@ const camera = new THREE.PerspectiveCamera(
 // Kamera dari arah serong depan.
 // Sudut ini memperlihatkan lubang dan kedalaman ring.
 
-camera.position.set(2.5, 2.2, 11);
+camera.position.set(0, 2.2, 11);
 camera.lookAt(0, 0, 0);
 
 // Posisi kamera akhir dihitung otomatis oleh fitCamera() agar
@@ -552,7 +553,7 @@ scene.add(guide);
 // pas di area permainan, berapa pun ukuran layarnya.
 // ==========================================
 
-const VIEW_DIRECTION = new THREE.Vector3(2.5, 2.2, 11).normalize();
+const VIEW_DIRECTION = new THREE.Vector3(0, 2.2, 11).normalize();
 
 const fitBox = new THREE.Box3();
 
@@ -692,6 +693,7 @@ function songRing() {
 
 // Efek mantul saat bola menunggu nada yang benar
 let gameStarted = false;
+let recordingStopTimer = null;
 let bounceOffset = 0;
 let bounceTime = 0;
 const lastBallPosition = new THREE.Vector3();
@@ -832,6 +834,15 @@ function animate() {
         victoryScreen.classList.remove("hidden");
         confetti.start();
         playVictorySong();
+
+        // Tunggu lagu kemenangan selesai sebelum menyimpan video.
+        if (recordingStopTimer === null) {
+            recordingStopTimer = setTimeout(() => {
+                stopRecording();
+                statusText.textContent =
+                    "Permainan selesai. Video sedang disimpan...";
+            }, 5000);
+        }
     }
 
     confetti.update(deltaTime);
@@ -868,34 +879,60 @@ window.addEventListener("resize", () => {
 startButton.addEventListener("click", async () => {
 
     startButton.disabled = true;
-
     prepareSong();
 
     statusText.textContent =
-        "Mengaktifkan kamera dan mikrofon...";
+        "Pilih tab DoReMiBall untuk mulai merekam...";
+
+    let tabStream = null;
+
+    // Screen/tab capture harus diminta langsung dari klik pengguna.
+    try {
+        tabStream = await requestRecordingCapture();
+    } catch (error) {
+        console.error("Izin perekaman tab ditolak/gagal:", error);
+        statusText.textContent =
+            "Perekaman dibatalkan. Izinkan perekaman tab untuk melanjutkan.";
+        startButton.disabled = false;
+        return;
+    }
+
+    statusText.textContent = "Mengaktifkan kamera...";
 
     const cameraReady = await activateCamera();
 
     if (!cameraReady) {
+        tabStream.getTracks().forEach(track => track.stop());
         startButton.disabled = false;
         return;
     }
 
     const microphoneResult = MOCK
-        ? { success: true }
+        ? { success: true, stream: null }
         : await startMicrophone();
 
     if (!microphoneResult.success) {
+        statusText.textContent = "Mikrofon gagal diaktifkan.";
+        tabStream.getTracks().forEach(track => track.stop());
+        startButton.disabled = false;
+        return;
+    }
 
-        statusText.textContent =
-            "Mikrofon gagal diaktifkan.";
-
+    try {
+        await startRecording(tabStream, microphoneResult.stream);
+    } catch (error) {
+        console.error("Perekaman gagal dimulai:", error);
+        statusText.textContent = "Perekaman gagal dimulai.";
+        tabStream.getTracks().forEach(track => track.stop());
         startButton.disabled = false;
         return;
     }
 
     game.start();
     gameStarted = true;
+    recordingStopTimer = null;
 
     startButton.style.display = "none";
+    statusText.textContent =
+        "REC ● Permainan sedang direkam. Nyanyikan nada Do!";
 });
