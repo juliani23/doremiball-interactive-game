@@ -14,7 +14,7 @@
     <main class="game-screen">
 
         <!-- Kamera sebagai background -->
-        <video id="camera-preview" autoplay playsinline muted></video>
+        <video id="camera-preview" autoplay playsinline muted disablepictureinpicture></video>
 
         <!-- Lapisan permainan -->
         <div class="game-overlay">
@@ -30,7 +30,7 @@
                     </div>
 
                     <div class="info-box">
-                        <span>TARGET</span>
+                        <span>NYANYIKAN</span>
                         <strong id="target-note">Do</strong>
                     </div>
 
@@ -45,6 +45,16 @@
             <section class="game-area" id="game-area">
                 <div id="three-container"></div>
             </section>
+
+            <!-- Meteran nada -->
+            <aside class="pitch-meter">
+                <span>NADAMU</span>
+                <div class="pitch-track">
+                    <div id="pitch-zone"></div>
+                    <div id="pitch-dot" style="bottom: 50%; opacity: 0.25"></div>
+                </div>
+                <span id="pitch-hint">Bernyanyilah</span>
+            </aside>
 
             <!-- Informasi suara -->
             <div class="sound-status">
@@ -61,6 +71,7 @@
             <div id="victory-screen" class="victory-screen hidden">
                 <h1>Congratulations!</h1>
                 <p>You Win!</p>
+                <button id="replay-button">MAIN LAGI</button>
             </div>
 
         </div>

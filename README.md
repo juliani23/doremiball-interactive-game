@@ -154,10 +154,10 @@ Proyek dikembangkan secara bertahap melalui beberapa bagian:
 - [x] Pengembangan sistem deteksi nada.
 - [x] Pengembangan mekanisme permainan.
 - [x] Implementasi visualisasi permainan 3D.
-- [ ] Penyempurnaan lintasan dan animasi bola.
-- [ ] Implementasi deteksi gerakan alis.
-- [ ] Implementasi efek mahkota AR.
-- [ ] Implementasi tombol bermain ulang.
+- [x] Penyempurnaan lintasan dan animasi bola.
+- [x] Implementasi deteksi gerakan alis.
+- [x] Implementasi efek mahkota AR.
+- [x] Implementasi tombol bermain ulang.
 - [ ] Implementasi perekaman gameplay dan audio.
 - [ ] Pengujian performa dan responsivitas.
 - [ ] Deployment aplikasi ke platform hosting.

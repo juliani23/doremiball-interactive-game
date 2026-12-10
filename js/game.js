@@ -14,95 +14,90 @@ export const NOTES = [
 ];
 
 const CONFIG = {
-    toleranceSemitones: 1,
+    // Toleransi dalam cents. 100 cents = 1 semitone = nada tetangga
+    // (Mi<->Fa dan Si<->Do), jadi harus < 100.
+    toleranceCents: 50,
+    confidenceThreshold: 0.70,
 
-    sampleWindow: 5,
-    requiredStableSamples: 3,
+    // Nada benar harus bertahan (ms). Glitch pendek <= graceMs diabaikan.
+    holdMs: 200,
+    graceMs: 120,
 
-    movementSpeed: 2.5,
-    passingSpeed: 4,
-
+    // Lintasan
     startX: -5.8,
-    approachDistance: 0.85,
-
-    confidenceThreshold: 0.70
+    movementSpeed: 2.2,      // unit/detik saat pemain bersuara
+    approachDistance: 0.5,   // jarak berhenti sebelum pusat ring
+    exitDistance: 0.5,       // jarak keluar setelah pusat ring
+    passingDuration: 0.55,   // detik untuk menembus ring
+    hopHeight: 0.18          // lengkung kecil antar ring
 };
+
+const ease = t => t * t * (3 - 2 * t);
 
 export function createGame(ball, rings) {
 
     let currentLevel = 0;
     let score = 0;
 
-    let isPlaying = false;
-    let isHolding = false;
-    let isPassing = false;
-    let isVictory = false;
+    // idle | travel | hold | pass | victory
+    let phase = "idle";
 
-    let pitchHistory = [];
+    let from = { x: CONFIG.startX, y: 0 };
+    let travelProgress = 0;
+    let passProgress = 0;
 
-    const levelElement =
-        document.getElementById("level");
+    let correctMs = 0;
+    let missMs = 0;
 
-    const targetElement =
-        document.getElementById("target-note");
+    const byId = id => document.getElementById(id);
 
-    const scoreElement =
-        document.getElementById("score");
-
-    const statusElement =
-        document.getElementById("status");
-
-    const victoryElement =
-        document.getElementById("victory-screen");
+    const levelElement = byId("level");
+    const targetElement = byId("target-note");
+    const scoreElement = byId("score");
+    const statusElement = byId("status");
+    const victoryElement = byId("victory-screen");
 
     // ======================================
-    // TARGET POSITION
+    // TRACK POINTS
     // ======================================
 
-    function getTargetX(index) {
-        return rings[index].position.x;
+    function approachPoint(index) {
+        const p = rings[index].position;
+        return { x: p.x - CONFIG.approachDistance, y: p.y };
     }
 
-    function getTargetY(index) {
-        return rings[index].position.y;
+    function exitPoint(index) {
+        const p = rings[index].position;
+        return { x: p.x + CONFIG.exitDistance, y: p.y };
     }
 
-    function getApproachX(index) {
-        return getTargetX(index) -
-            CONFIG.approachDistance;
+    // Untuk menggambar garis panduan di main.js
+    function getTrackPoints() {
+        const points = [{ x: CONFIG.startX, y: rings[0].position.y }];
+
+        rings.forEach((_, i) => {
+            points.push(approachPoint(i), exitPoint(i));
+        });
+
+        return points;
     }
 
     // ======================================
-    // HUD
+    // HUD & RING APPEARANCE
     // ======================================
 
     function updateHUD() {
-
-        levelElement.textContent =
-            currentLevel + 1;
-
-        targetElement.textContent =
-            NOTES[currentLevel].name;
-
+        levelElement.textContent = currentLevel + 1;
+        targetElement.textContent = NOTES[currentLevel].name;
         scoreElement.textContent = score;
     }
 
-    // ======================================
-    // RING APPEARANCE
-    // ======================================
-
     function updateRingAppearance() {
-
         rings.forEach((ring, index) => {
-
             const active = index === currentLevel;
 
-            ring.material.emissiveIntensity =
-                active ? 2 : 0.3;
-
-            ring.material.opacity =
-                active ? 1 : 0.55;
-
+            ring.material.emissiveIntensity = active ? 2 : 0.3;
+            ring.material.opacity = active ? 1 : 0.55;
             ring.material.transparent = !active;
         });
     }
@@ -112,137 +107,78 @@ export function createGame(ball, rings) {
     // ======================================
 
     function isPitchCorrect(frequency) {
+        if (!frequency || frequency <= 0) return false;
 
-        if (!frequency || frequency <= 0) {
-            return false;
-        }
-
-        const targetFrequency =
-            NOTES[currentLevel].frequency;
-
-        const cents =
-            1200 * Math.log2(
-                frequency / targetFrequency
-            );
-
-        const tolerance =
-            CONFIG.toleranceSemitones * 100;
-
-        return Math.abs(cents) <= tolerance;
-    }
-
-    // ======================================
-    // DIAGONAL PATH
-    // ======================================
-
-    function getPathHeight(x, level) {
-
-        const targetX =
-            getApproachX(level);
-
-        const targetY =
-            getTargetY(level);
-
-        // Level pertama
-
-        if (level === 0) {
-            return targetY;
-        }
-
-        const previousRing =
-            rings[level - 1];
-
-        // Posisi bola setelah keluar ring sebelumnya
-
-        const previousX =
-            previousRing.position.x + 0.85;
-
-        const previousY =
-            previousRing.position.y;
-
-        const progress = Math.max(
-            0,
-            Math.min(
-                1,
-                (x - previousX) /
-                (targetX - previousX)
-            )
+        const cents = 1200 * Math.log2(
+            frequency / NOTES[currentLevel].frequency
         );
 
-        return previousY +
-            (targetY - previousY) * progress;
+        return Math.abs(cents) <= CONFIG.toleranceCents;
     }
 
     // ======================================
-    // START GAME
+    // BALL POSITION
+    // ======================================
+
+    function placeBallOnTravel() {
+        const to = approachPoint(currentLevel);
+
+        // x linear (kecepatan konstan), y halus + lengkung kecil
+        ball.position.x = from.x + (to.x - from.x) * travelProgress;
+
+        ball.position.y =
+            from.y + (to.y - from.y) * ease(travelProgress) +
+            Math.sin(Math.PI * travelProgress) * CONFIG.hopHeight;
+
+        ball.position.z = 0;
+    }
+
+    function beginTravel(startPoint) {
+        from = { x: startPoint.x, y: startPoint.y };
+        travelProgress = 0;
+        correctMs = 0;
+        missMs = 0;
+        phase = "travel";
+        placeBallOnTravel();
+    }
+
+    // ======================================
+    // PHASE TRANSITIONS
     // ======================================
 
     function start() {
-
         currentLevel = 0;
         score = 0;
 
-        isPlaying = true;
-        isHolding = false;
-        isPassing = false;
-        isVictory = false;
-
-        pitchHistory = [];
-
-        ball.position.set(
-            CONFIG.startX,
-            getTargetY(0),
-            0
-        );
-
-        rings.forEach(ring => {
-            ring.visible = true;
-        });
+        rings.forEach(ring => { ring.visible = true; });
 
         victoryElement?.classList.add("hidden");
+
+        beginTravel({ x: CONFIG.startX, y: rings[0].position.y });
 
         updateHUD();
         updateRingAppearance();
 
-        statusElement.textContent =
-            "Nyanyikan nada Do untuk memulai!";
+        statusElement.textContent = "Bersuaralah agar bola bergerak, lalu nyanyikan nada Do!";
     }
 
-    // ======================================
-    // STOP BEFORE RING
-    // ======================================
-
     function arriveAtTarget() {
+        const target = approachPoint(currentLevel);
 
-        isHolding = true;
+        ball.position.x = target.x;
+        ball.position.y = target.y;
 
-        // Hapus sampel nada sebelumnya
-
-        pitchHistory = [];
-
-        // Bola berhenti tepat sebelum ring
-
-        ball.position.x =
-            getApproachX(currentLevel);
-
-        ball.position.y =
-            getTargetY(currentLevel);
+        correctMs = 0;
+        missMs = 0;
+        phase = "hold";
 
         statusElement.textContent =
             `Target ${NOTES[currentLevel].name}: nyanyikan nada yang sesuai.`;
     }
 
-    // ======================================
-    // PASS THROUGH RING
-    // ======================================
-
     function beginPassing() {
-
-        if (isPassing) return;
-
-        isPassing = true;
-        isHolding = false;
-
+        phase = "pass";
+        passProgress = 0;
         score += 100;
 
         updateHUD();
@@ -251,25 +187,17 @@ export function createGame(ball, rings) {
             `Nada ${NOTES[currentLevel].name} benar! Bola melewati lubang.`;
     }
 
-    // ======================================
-    // NEXT LEVEL
-    // ======================================
-
     function nextLevel() {
+        const exit = exitPoint(currentLevel);
 
         currentLevel++;
 
         if (currentLevel >= NOTES.length) {
-
             winGame();
             return;
         }
 
-        isPassing = false;
-        isHolding = false;
-
-        pitchHistory = [];
-
+        beginTravel(exit);
         updateHUD();
         updateRingAppearance();
 
@@ -277,148 +205,90 @@ export function createGame(ball, rings) {
             `Target berikutnya: ${NOTES[currentLevel].name}`;
     }
 
-    // ======================================
-    // VICTORY
-    // ======================================
-
     function winGame() {
+        phase = "victory";
 
-        isPlaying = false;
-        isHolding = false;
-        isPassing = false;
-        isVictory = true;
-
-        statusElement.textContent =
-            "Selamat! Semua nada berhasil dilewati!";
-
+        statusElement.textContent = "Selamat! Semua nada berhasil dilewati!";
         victoryElement?.classList.remove("hidden");
+    }
+
+    // ======================================
+    // PHASE UPDATES
+    // ======================================
+
+    function updateTravel(audioData, dt) {
+        const to = approachPoint(currentLevel);
+        const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+
+        if (audioData.voiceDetected) {
+            travelProgress = Math.min(
+                1,
+                travelProgress + (CONFIG.movementSpeed * dt) / length
+            );
+        }
+
+        placeBallOnTravel();
+
+        if (travelProgress >= 1) arriveAtTarget();
+    }
+
+    function updateHold(audioData, dt) {
+        const ok =
+            audioData.voiceDetected &&
+            audioData.confidence >= CONFIG.confidenceThreshold &&
+            isPitchCorrect(audioData.frequency);
+
+        if (ok) {
+            correctMs += dt * 1000;
+            missMs = 0;
+        } else {
+            missMs += dt * 1000;
+            if (missMs > CONFIG.graceMs) correctMs = 0;
+        }
+
+        if (correctMs >= CONFIG.holdMs) beginPassing();
+    }
+
+    function updatePass(dt) {
+        const a = approachPoint(currentLevel);
+        const b = exitPoint(currentLevel);
+
+        passProgress = Math.min(1, passProgress + dt / CONFIG.passingDuration);
+
+        ball.position.x = a.x + (b.x - a.x) * ease(passProgress);
+        ball.position.y = a.y;
+        ball.position.z = 0;
+
+        if (passProgress >= 1) nextLevel();
     }
 
     // ======================================
     // MAIN UPDATE
     // ======================================
 
-    function update(audioData, deltaTime) {
-
-        if (!isPlaying || isVictory) return;
-
-        const ring = rings[currentLevel];
-
-        // ==================================
-        // PASSING ANIMATION
-        // ==================================
-
-        if (isPassing) {
-
-            // Bola menembus bidang ring pada sumbu X
-
-            ball.position.x +=
-                CONFIG.passingSpeed * deltaTime;
-
-            // Sejajarkan bola dengan pusat lubang
-
-            ball.position.y = ring.position.y;
-            ball.position.z = ring.position.z;
-
-            // Bola sudah keluar dari ring
-
-            if (
-                ball.position.x >
-                ring.position.x + 0.85
-            ) {
-
-                nextLevel();
-            }
-
-            return;
-        }
-
-        // ==================================
-        // MOVEMENT
-        // ==================================
-
-        if (audioData.voiceDetected && !isHolding) {
-
-            ball.position.x +=
-                CONFIG.movementSpeed * deltaTime;
-
-            // Gerakan diagonal naik
-
-            const pathY = getPathHeight(
-                ball.position.x,
-                currentLevel
-            );
-
-            ball.position.y +=
-                (pathY - ball.position.y) *
-                Math.min(1, deltaTime * 8);
-        }
-
-        // ==================================
-        // REACH TARGET
-        // ==================================
-
-        if (
-            !isHolding &&
-            ball.position.x >= getApproachX(currentLevel)
-        ) {
-
-            arriveAtTarget();
-        }
-
-        // ==================================
-        // VALIDATE PITCH
-        // ==================================
-
-        if (isHolding && audioData.voiceDetected) {
-
-            if (
-                audioData.frequency &&
-                audioData.confidence >=
-                CONFIG.confidenceThreshold
-            ) {
-
-                pitchHistory.push(
-                    audioData.frequency
-                );
-
-                if (
-                    pitchHistory.length >
-                    CONFIG.sampleWindow
-                ) {
-
-                    pitchHistory.shift();
-                }
-            }
-
-            const correctSamples =
-                pitchHistory.filter(
-                    frequency =>
-                        isPitchCorrect(frequency)
-                );
-
-            if (
-                correctSamples.length >=
-                CONFIG.requiredStableSamples
-            ) {
-
-                beginPassing();
-            }
+    function update(audioData = {}, deltaTime = 0) {
+        switch (phase) {
+            case "travel": updateTravel(audioData, deltaTime); break;
+            case "hold":   updateHold(audioData, deltaTime);   break;
+            case "pass":   updatePass(deltaTime);              break;
         }
     }
 
     return {
         start,
         update,
+        getTrackPoints,
 
         getState() {
             return {
                 currentLevel,
                 score,
-                isPlaying,
-                isHolding,
-                isPassing,
-                isVictory
+                phase,
+                isPlaying: phase !== "idle" && phase !== "victory",
+                isHolding: phase === "hold",
+                isPassing: phase === "pass",
+                isVictory: phase === "victory",
+                holdProgress: Math.min(1, correctMs / CONFIG.holdMs)
             };
         }
     };
